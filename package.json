@@ -106,6 +106,7 @@
     "@semantic-release/github": "12.0.10",
     "@semantic-release/npm": "13.2.0",
     "@semantic-release/release-notes-generator": "14.1.1",
+    "@types/katex": "0.16.8",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
     "@umijs/lint": "4.7.5",
@@ -114,6 +115,7 @@
     "eslint": "8.57.1",
     "father": "4.6.36",
     "husky": "9.1.7",
+    "katex": "0.19.1",
     "lint-staged": "17.3.0",
     "prettier": "3.9.6",
     "prettier-plugin-organize-imports": "4.3.0",
@@ -124,8 +126,14 @@
     "stylelint": "14.16.1"
   },
   "peerDependencies": {
+    "katex": ">=0.16.0",
     "react": ">=19.0.0",
     "react-dom": ">=19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "katex": {
+      "optional": true
+    }
   },
   "packageManager": "pnpm@11.8.0",
   "publishConfig": {

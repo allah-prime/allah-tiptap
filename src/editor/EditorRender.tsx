@@ -1,4 +1,5 @@
 import React from 'react';
+import { CodeBlockRendererProvider, type CodeBlockRenderers } from '../code-block';
 import type { UploaderFunc } from '../image-upload';
 import type { FileNodeInfo, FileRenderers } from '../notion-like';
 import { FileNodeProvider, MediaBlockChrome } from '../notion-like';
@@ -19,6 +20,7 @@ export type EditorRenderProps = {
   fileUploader?: UploaderFunc;
   fileRenderers?: FileRenderers;
   onFileClick?: (info: FileNodeInfo, event: React.MouseEvent) => void;
+  codeBlockRenderers?: CodeBlockRenderers;
 };
 
 export const EditorRender: React.FC<EditorRenderProps> = ({
@@ -33,34 +35,37 @@ export const EditorRender: React.FC<EditorRenderProps> = ({
   showGovBlocks = false,
   fileUploader,
   fileRenderers,
-  onFileClick
+  onFileClick,
+  codeBlockRenderers
 }) => {
   if (!editor) {
     return null;
   }
 
   return (
-    <FileNodeProvider
-      fileUploader={fileUploader}
-      fileRenderers={fileRenderers}
-      onFileClick={onFileClick}
-    >
-      <EditorLayout editor={editor} style={style} className={className}>
-        <EditorMenu
-          editor={editor}
-          menuStyle={menuStyle}
-          menuClassName={menuClassName}
-          showGovBlocks={showGovBlocks}
-          onFullscreenChange={v => onFullscreenChange?.(v)}
-        />
-        <MediaBlockChrome editor={editor} />
-        <EditorContent
-          editor={editor}
-          contentStyle={contentStyle}
-          contentClassName={contentClassName}
-        />
-      </EditorLayout>
-    </FileNodeProvider>
+    <CodeBlockRendererProvider renderers={codeBlockRenderers}>
+      <FileNodeProvider
+        fileUploader={fileUploader}
+        fileRenderers={fileRenderers}
+        onFileClick={onFileClick}
+      >
+        <EditorLayout editor={editor} style={style} className={className}>
+          <EditorMenu
+            editor={editor}
+            menuStyle={menuStyle}
+            menuClassName={menuClassName}
+            showGovBlocks={showGovBlocks}
+            onFullscreenChange={v => onFullscreenChange?.(v)}
+          />
+          <MediaBlockChrome editor={editor} />
+          <EditorContent
+            editor={editor}
+            contentStyle={contentStyle}
+            contentClassName={contentClassName}
+          />
+        </EditorLayout>
+      </FileNodeProvider>
+    </CodeBlockRendererProvider>
   );
 };
 

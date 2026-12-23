@@ -1,0 +1,90 @@
+/* LaTeX 公式样式（含未加载 katex.min.css 时的 MathML 隐藏兜底） */
+:where(:root) {
+  --atiptap-math-bg: #fafafa;
+  --atiptap-math-border: #d9d9d9;
+  --atiptap-math-primary: #1677ff;
+  --atiptap-math-text: rgba(0, 0, 0, 88%);
+  --atiptap-math-text-secondary: rgba(0, 0, 0, 65%);
+  --atiptap-math-radius: 6px;
+}
+
+.atiptap-math-inline {
+  display: inline-block;
+  padding: 0 2px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.atiptap-math-inline--editable {
+  cursor: pointer;
+}
+
+.atiptap-math-inline--editable:hover {
+  background: rgba(22, 119, 255, 8%);
+}
+
+.atiptap-math-block {
+  margin: 12px 0;
+  padding: 12px 16px;
+  border-radius: var(--atiptap-math-radius);
+  text-align: center;
+  overflow-x: auto;
+}
+
+.atiptap-math-block--editable {
+  cursor: pointer;
+}
+
+.atiptap-math-block--editable:hover {
+  background: var(--atiptap-math-bg);
+}
+
+.atiptap-math-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px dashed var(--atiptap-math-border);
+  border-radius: 4px;
+  background: var(--atiptap-math-bg);
+  color: var(--atiptap-math-text-secondary);
+  font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+  font-size: 13px;
+}
+
+.atiptap-math-editor-inline {
+  min-width: 80px;
+  padding: 2px 6px;
+  border: 1px solid var(--atiptap-math-primary);
+  border-radius: 4px;
+  color: var(--atiptap-math-text);
+  font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+  font-size: 13px;
+  outline: none;
+}
+
+.atiptap-math-editor-block {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 1px solid var(--atiptap-math-primary);
+  border-radius: var(--atiptap-math-radius);
+  color: var(--atiptap-math-text);
+  font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+  font-size: 13px;
+  resize: vertical;
+  outline: none;
+}
+
+/* 兜底隐藏 MathML 辅助树，防止宿主未导入 katex.min.css 时出现公式双影 */
+.katex-mathml {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(1px, 1px, 1px, 1px);
+  clip-path: inset(50%);
+}

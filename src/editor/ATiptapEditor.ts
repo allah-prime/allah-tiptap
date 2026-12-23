@@ -20,7 +20,7 @@ function mergeEditorAttributes(attributes: EditorAttributes | undefined): Editor
   };
 
   if (typeof attributes === 'function') {
-    return (state) => withMarkdownClass(attributes(state) || {});
+    return state => withMarkdownClass(attributes(state) || {});
   }
 
   return withMarkdownClass(attributes || {});
@@ -55,7 +55,7 @@ export interface ATiptapEditorOptions extends Omit<
   fullscreen?: boolean;
   onFullscreenChange?: (fullscreen: boolean, editor: ATiptapEditor) => void;
   onReady?: (editor: ATiptapEditor) => void;
-  onChange?: (doc: JSONContent, editor: ATiptapEditor) => void;
+  onChange?: (doc: JSONContent, editor: ATiptapEditor, transaction?: Transaction) => void;
 
   // original editor options
   onBeforeCreate: (props: EditorEvents['beforeCreate']) => void;
@@ -110,7 +110,7 @@ export class ATiptapEditor extends Editor {
       // @ts-ignore
       onUpdate: (props: EditorEvents['update']) => {
         originalEditorOptions.onUpdate?.(props);
-        onChange?.(props.editor.getJSON(), props.editor);
+        onChange?.(props.editor.getJSON(), props.editor, props.transaction);
       }
     });
 

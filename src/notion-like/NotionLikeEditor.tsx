@@ -10,9 +10,15 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import classNames from 'classnames';
 import 'highlight.js/styles/github.css';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CodeBlockRendererProvider, type CodeBlockRenderers } from '../code-block';
 import type { UploaderFunc } from '../image-upload';
 import { createMediaUploadExtensions, insertImageFiles, pickLocalImage } from '../image-upload';
 import { StarterKit } from '../starter-kit';
+import {
+  STREAMING_PATCH_META,
+  resetEditorHistoryKeepDoc,
+  useStreamingMarkdown
+} from '../streaming/streaming-markdown';
 import { BlockDragHandle, type BlockIcon, type BlockMenuExtraContext } from './BlockDragHandle';
 import { DocumentOutline, type OutlineMode } from './DocumentOutline';
 import { FloatingToolbar } from './FloatingToolbar';
@@ -35,10 +41,10 @@ import {
   selectNearestImage,
   setImageAlign
 } from './image';
+import type { MentionItemsResolver } from './mention';
+import { MentionNode, NotionMentionMenu } from './mention';
 import './notion-like.css';
 import { NOTION_THEME_CLASS, NotionThemeProvider, mergeNotionThemeVars } from './notion-theme';
-import { MentionNode, NotionMentionMenu } from './mention';
-import type { MentionItemsResolver } from './mention';
 import { NotionSlashMenu } from './slash/SlashSuggestionMenu';
 import type { SlashSuggestionItem } from './slash/slash-types';
 import { NotionTableKit, TableCellAttrs, TableHandleExtension } from './table';
@@ -158,6 +164,14 @@ export type NotionLikeEditorProps = {
   getBlockIcon?: (node: ProseMirrorNode) => BlockIcon | null;
   /** 拖拽句柄块菜单额外项，插在「转为」与图片/表格专属项之后 */
   blockMenuExtra?: (ctx: BlockMenuExtraContext) => React.ReactNode;
+  /** 代码块富视图渲染器映射（注入 vis-chart / ui-card / widget-html 等） */
+  codeBlockRenderers?: CodeBlockRenderers;
+  /** 启用 GFM Callout 提示块 */
+  enableCallout?: boolean;
+  /** 启用 LaTeX 数学公式（$...$ / $$...$$） */
+  enableMath?: boolean;
+  /** SSE 流式逐字灌入模式（锁定只读 + 100ms 节流 + 围栏遮罩 + 增量 Diff Patch） */
+  streaming?: boolean;
   /** 逃生舱：自定义浮动栏等，挂在 EditorContent 旁 */
   children?: React.ReactNode | ((editor: Editor) => React.ReactNode);
 };
@@ -251,21 +265,29 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
   toolbarExtra,
   getBlockIcon,
   blockMenuExtra,
+  codeBlockRenderers,
+  enableCallout = false,
+  enableMath = false,
+  streaming = false,
   children
 }) => {
   const onChangeRef = useRef(onChange);
   const onReadyRef = useRef(onReady);
   const modeRef = useRef(mode);
   const lastValueRef = useRef(value);
+  const streamingRef = useRef(streaming);
   const [imageUrlOpen, setImageUrlOpen] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
   const [currentOutlineMode, setCurrentOutlineMode] = useState<OutlineMode>(outlineMode);
+  const [isReady, setIsReady] = useState(false);
   onChangeRef.current = onChange;
   onReadyRef.current = onReady;
   modeRef.current = mode;
+  streamingRef.current = streaming;
+  const effectiveEditable = Boolean(editable) && !streaming;
 
   const resolvedImageUploader = imageUploader || fileUploader;
-  const mentionEnabled = mentionItems != null;
+  const mentionEnabled = mentionItems !== null && mentionItems !== undefined;
   const resolvedExtraExtensions = useMemo(() => {
     const list = [...(extraExtensions ?? [])];
     if (mentionEnabled) {
@@ -283,15 +305,21 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
     onOutlineModeChange?.(nextMode);
   };
 
+  useEffect(() => {
+    setIsReady(false);
+  }, [resolvedExtraExtensions, enableCallout, enableMath]);
+
   const editor = useEditor(
     {
       immediatelyRender: false,
-      editable,
-      content: normalizeContent(value, mode),
+      editable: effectiveEditable,
+      content: streamingRef.current ? '' : normalizeContent(value, mode),
       extensions: [
         StarterKit.configure({
           image: false,
           table: false,
+          callout: enableCallout,
+          math: enableMath,
           dropcursor: {
             color: 'var(--atiptap-color-primary)',
             width: 2
@@ -346,23 +374,45 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
       },
       onCreate: ({ editor: currentEditor }) => {
         currentEditor.storage.imageUploader.requestUrlInsert = () => setImageUrlOpen(true);
-        lastValueRef.current = getValueByMode(currentEditor, modeRef.current);
+        lastValueRef.current = streamingRef.current
+          ? ''
+          : modeRef.current === 'json'
+            ? normalizeContent(value, modeRef.current)
+            : (value ?? '');
+        setIsReady(true);
         onReadyRef.current?.(currentEditor);
       },
-      onUpdate: ({ editor: currentEditor }) => {
+      onUpdate: ({ editor: currentEditor, transaction }) => {
+        if (streamingRef.current || transaction?.getMeta(STREAMING_PATCH_META)) {
+          return;
+        }
         const nextValue = getValueByMode(currentEditor, modeRef.current);
         lastValueRef.current = nextValue;
         onChangeRef.current?.(nextValue, currentEditor);
       }
     },
-    [resolvedExtraExtensions]
+    [resolvedExtraExtensions, enableCallout, enableMath]
   );
+
+  useStreamingMarkdown({
+    editor,
+    value,
+    mode,
+    streaming,
+    editable: Boolean(editable),
+    codeBlockRenderers,
+    isReady,
+    onSyncValue: next => {
+      lastValueRef.current = next;
+    }
+  });
+
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) {
       return;
     }
-    editor.setEditable(editable);
-  }, [editor, editable]);
+    editor.setEditable(effectiveEditable);
+  }, [editor, effectiveEditable]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) {
@@ -374,7 +424,7 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
   }, [editor, imageUploader, fileUploader]);
 
   useEffect(() => {
-    if (!editor || editor.isDestroyed || value === undefined) {
+    if (!editor || editor.isDestroyed || value === undefined || streaming) {
       return;
     }
     if (isSameValue(value, lastValueRef.current, mode)) {
@@ -383,8 +433,9 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
     const content = normalizeContent(value, mode);
     lastValueRef.current = mode === 'json' ? content : value || '';
     editor.commands.setContent(content, { emitUpdate: false });
+    resetEditorHistoryKeepDoc(editor);
     setEditorMeta(editor, 'hideDragHandle', true);
-  }, [editor, value, mode]);
+  }, [editor, value, mode, streaming]);
 
   const themeVars = useMemo(
     () => mergeNotionThemeVars(cssVars as React.CSSProperties | undefined, style),
@@ -392,7 +443,7 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
   );
   const rootStyle = useMemo(() => {
     const merged = cssVars ? { ...(cssVars as React.CSSProperties), ...style } : style;
-    if (height == null || height === 'auto') {
+    if (height === null || height === undefined || height === 'auto') {
       return merged;
     }
     return { ...merged, height };
@@ -402,7 +453,7 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
     NOTION_THEME_CLASS,
     {
       'atiptap-notion--bordered': bordered,
-      'atiptap-notion--toolbar': showToolbar && editable,
+      'atiptap-notion--toolbar': showToolbar && effectiveEditable,
       'atiptap-notion--outline': showOutline,
       'atiptap-notion--outline-float': showOutline && currentOutlineMode === 'float',
       'atiptap-notion--outline-fixed': showOutline && currentOutlineMode === 'fixed',
@@ -421,98 +472,102 @@ export const NotionLikeEditor: React.FC<NotionLikeEditorProps> = ({
 
   return (
     <NotionThemeProvider value={themeVars}>
-      <FileNodeProvider
-        fileUploader={fileUploader}
-        fileRenderers={fileRenderers}
-        onFileClick={onFileClick}
-      >
-        <div className={rootClassName} style={rootStyle}>
-          {showToolbar && editable ? <NotionToolbar editor={editor} extra={toolbarExtra} /> : null}
-          <div className="atiptap-notion-body">
-            {showOutline ? (
-              <DocumentOutline
-                editor={editor}
-                mode={currentOutlineMode}
-                onModeChange={handleOutlineModeChange}
-              />
+      <CodeBlockRendererProvider renderers={codeBlockRenderers}>
+        <FileNodeProvider
+          fileUploader={fileUploader}
+          fileRenderers={fileRenderers}
+          onFileClick={onFileClick}
+        >
+          <div className={rootClassName} style={rootStyle}>
+            {showToolbar && effectiveEditable ? (
+              <NotionToolbar editor={editor} extra={toolbarExtra} />
             ) : null}
-            <div className="atiptap-notion-main">
-              {editable ? (
-                <>
-                  <BlockDragHandle
-                    editor={editor}
-                    getBlockIcon={getBlockIcon}
-                    blockMenuExtra={blockMenuExtra}
-                  />
-                  <FloatingToolbar editor={editor} />
-                  <MediaBlockChrome editor={editor} />
-                  <NotionSlashMenu editor={editor} slashItems={slashItems} />
-                  <NotionMentionMenu editor={editor} mentionItems={mentionItems} />
-                </>
+            <div className="atiptap-notion-body">
+              {showOutline ? (
+                <DocumentOutline
+                  editor={editor}
+                  mode={currentOutlineMode}
+                  onModeChange={handleOutlineModeChange}
+                />
               ) : null}
-              {typeof children === 'function' ? children(editor) : children}
-              {imageUrlOpen ? (
-                <div className="atiptap-notion-image-url">
-                  <input
-                    autoFocus
-                    type="url"
-                    className="atiptap-notion-link__input"
-                    placeholder="输入图片地址 https://"
-                    value={imageUrl}
-                    onChange={event => setImageUrl(event.target.value)}
-                    onKeyDown={event => {
-                      if (event.key === 'Enter' && imageUrl.trim()) {
+              <div className="atiptap-notion-main">
+                {effectiveEditable ? (
+                  <>
+                    <BlockDragHandle
+                      editor={editor}
+                      getBlockIcon={getBlockIcon}
+                      blockMenuExtra={blockMenuExtra}
+                    />
+                    <FloatingToolbar editor={editor} />
+                    <MediaBlockChrome editor={editor} />
+                    <NotionSlashMenu editor={editor} slashItems={slashItems} />
+                    <NotionMentionMenu editor={editor} mentionItems={mentionItems} />
+                  </>
+                ) : null}
+                {typeof children === 'function' ? children(editor) : children}
+                {imageUrlOpen ? (
+                  <div className="atiptap-notion-image-url">
+                    <input
+                      autoFocus
+                      type="url"
+                      className="atiptap-notion-link__input"
+                      placeholder="输入图片地址 https://"
+                      value={imageUrl}
+                      onChange={event => setImageUrl(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' && imageUrl.trim()) {
+                          editor.chain().focus().setImage({ src: imageUrl.trim() }).run();
+                          selectNearestImage(editor);
+                          setImageUrl('');
+                          setImageUrlOpen(false);
+                        }
+                        if (event.key === 'Escape') {
+                          setImageUrlOpen(false);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="atiptap-notion-link__action"
+                      onClick={() => {
+                        if (!imageUrl.trim()) {
+                          return;
+                        }
                         editor.chain().focus().setImage({ src: imageUrl.trim() }).run();
                         selectNearestImage(editor);
                         setImageUrl('');
                         setImageUrlOpen(false);
-                      }
-                      if (event.key === 'Escape') {
-                        setImageUrlOpen(false);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="atiptap-notion-link__action"
-                    onClick={() => {
-                      if (!imageUrl.trim()) {
-                        return;
-                      }
-                      editor.chain().focus().setImage({ src: imageUrl.trim() }).run();
-                      selectNearestImage(editor);
-                      setImageUrl('');
-                      setImageUrlOpen(false);
-                    }}
-                  >
-                    插入
-                  </button>
-                  <button
-                    type="button"
-                    className="atiptap-notion-link__action"
-                    onClick={() => {
-                      pickLocalImage(file => {
-                        void insertImageFiles(editor, [file], resolvedImageUploader);
-                        setImageUrlOpen(false);
-                      });
-                    }}
-                  >
-                    本地
-                  </button>
-                  <button
-                    type="button"
-                    className="atiptap-notion-link__action"
-                    onClick={() => setImageUrlOpen(false)}
-                  >
-                    取消
-                  </button>
-                </div>
-              ) : null}
-              <EditorContent editor={editor} className="atiptap-notion-content" />
+                      }}
+                    >
+                      插入
+                    </button>
+                    <button
+                      type="button"
+                      className="atiptap-notion-link__action"
+                      onClick={() => {
+                        pickLocalImage(file => {
+                          void insertImageFiles(editor, [file], resolvedImageUploader);
+                          setImageUrlOpen(false);
+                        });
+                      }}
+                    >
+                      本地
+                    </button>
+                    <button
+                      type="button"
+                      className="atiptap-notion-link__action"
+                      onClick={() => setImageUrlOpen(false)}
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : null}
+                <EditorContent editor={editor} className="atiptap-notion-content" />
+              </div>
             </div>
           </div>
-        </div>
-      </FileNodeProvider>
+        </FileNodeProvider>
+      </CodeBlockRendererProvider>
     </NotionThemeProvider>
   );
 };

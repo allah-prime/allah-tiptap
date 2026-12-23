@@ -1,11 +1,19 @@
-import React, { useEffect } from 'react';
+import type { AnyExtension } from '@tiptap/core';
 import 'highlight.js/styles/github.css';
-import './index.css';
-import './notion-like/notion-like.css';
+import React, { useEffect, useMemo, useRef } from 'react';
+import type { CodeBlockRenderers } from './code-block';
 import { ATail } from './extensions/ATail';
 import { ATitle } from './extensions/ATitle';
 import { AWenHao } from './extensions/AWenHao';
+import './index.css';
+import { mdTailToHtml, mdTitleToHtml, mdWenhaoToHtml } from './markdown';
+import './notion-like/notion-like.css';
 import { StarterKit, StarterKitOptions } from './starter-kit';
+import {
+  STREAMING_PATCH_META,
+  resetEditorHistoryKeepDoc,
+  useStreamingMarkdown
+} from './streaming/streaming-markdown';
 
 import { ParseOptions } from '@tiptap/pm/model';
 import { EditorProps } from '@tiptap/pm/view';
@@ -201,6 +209,16 @@ export type IATiptapProps = Omit<EditorRenderProps, 'editor'> & {
    * 有值时注册 mention 节点并挂载 @ 菜单，支持所有渲染模式（含 simple）。
    */
   mentionItems?: MentionItemsResolver;
+  /** 代码块富视图渲染器映射（注入 vis-chart / ui-card / widget-html 等） */
+  codeBlockRenderers?: CodeBlockRenderers;
+  /** 启用 GFM Callout 提示块 */
+  enableCallout?: boolean;
+  /** 启用 LaTeX 数学公式（$...$ / $$...$$） */
+  enableMath?: boolean;
+  /** SSE 流式逐字灌入模式（锁定只读 + 100ms 节流 + 围栏遮罩 + 增量 Diff Patch） */
+  streaming?: boolean;
+  /** 追加自定义扩展 */
+  extraExtensions?: AnyExtension[];
 };
 
 const ATiptapEdit: React.FC<IATiptapProps> = ({
@@ -222,6 +240,11 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
   fileRenderers,
   onFileClick,
   mentionItems,
+  codeBlockRenderers,
+  enableCallout = false,
+  enableMath = false,
+  streaming = false,
+  extraExtensions,
   ...props
 }) => {
   // 编辑器是否初始化完成
@@ -230,6 +253,10 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
   const [currentValue, setCurrentValue] = React.useState<any | undefined>();
   // 编辑器的高度
   const [editorHeight, setEditorHeight] = React.useState(height);
+  const streamingRef = useRef(streaming);
+  streamingRef.current = streaming;
+  const effectiveEditable = Boolean(props.editable) && !streaming;
+  const resolvedExtraExtensions = useMemo(() => extraExtensions ?? [], [extraExtensions]);
 
   useEffect(() => {
     setEditorHeight(height);
@@ -260,7 +287,17 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
 
   useEffect(() => {
     setIsReady(false);
-  }, [govBlocksEnabled, simple, hasMention, imageEnabled, tableEnabled, fileEnabled]);
+  }, [
+    govBlocksEnabled,
+    simple,
+    hasMention,
+    imageEnabled,
+    tableEnabled,
+    fileEnabled,
+    enableCallout,
+    enableMath,
+    resolvedExtraExtensions
+  ]);
 
   const editor = useEditor(
     {
@@ -271,6 +308,8 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
         ALink,
         StarterKit.configure({
           ...starterKitOptions,
+          callout: enableCallout || starterKitOptions.callout,
+          math: enableMath || starterKitOptions.math,
           image: false,
           table: false
         }),
@@ -290,9 +329,13 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
               fileUploader: fileEnabled ? fileUploader : undefined
             })
           : []),
-        ...(hasMention ? [MentionNode] : [])
+        ...(hasMention ? [MentionNode] : []),
+        ...resolvedExtraExtensions
       ],
-      onChange: (doc, editorNow) => {
+      onChange: (doc, editorNow, transaction) => {
+        if (streamingRef.current || transaction?.getMeta(STREAMING_PATCH_META)) {
+          return;
+        }
         let strValue: any;
         if (mode === 'json') {
           strValue = doc;
@@ -305,7 +348,7 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
         onChange?.(strValue, editorNow);
       },
       editorProps: editorProps,
-      editable: props.editable,
+      editable: effectiveEditable,
       parseOptions: parseOptions || {},
       onReady: nowEditor => {
         if (debug) {
@@ -313,16 +356,39 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
         }
         // 切换公文扩展重建时，恢复当前内容
         const initial = value ?? currentValue;
-        if (initial) {
+        if (initial && !streamingRef.current) {
           nowEditor.setContent(initial || '');
+          resetEditorHistoryKeepDoc(nowEditor);
           setCurrentValue(initial);
         }
         onReady?.(nowEditor);
         setIsReady(true);
       }
     },
-    [govBlocksEnabled, simple, hasMention, imageEnabled, tableEnabled, fileEnabled]
+    [
+      govBlocksEnabled,
+      simple,
+      hasMention,
+      imageEnabled,
+      tableEnabled,
+      fileEnabled,
+      enableCallout,
+      enableMath,
+      resolvedExtraExtensions
+    ]
   );
+
+  useStreamingMarkdown({
+    editor,
+    value,
+    mode,
+    streaming,
+    editable: Boolean(props.editable),
+    codeBlockRenderers,
+    isReady,
+    transformBeforeParse: md => mdTitleToHtml(mdTailToHtml(mdWenhaoToHtml(md))),
+    onSyncValue: next => setCurrentValue(next)
+  });
 
   useEffect(() => {
     if (editor?.storage.imageUploader) {
@@ -336,25 +402,29 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
   useEffect(() => {
     if (editor) {
       // 更新编辑器的可编辑性
-      editor.setEditable(!!props.editable);
-      if (props.editable && editor.isEmpty) {
+      editor.setEditable(effectiveEditable);
+      if (effectiveEditable && editor.isEmpty) {
         editor.commands.setContent('<p></p>'); // 设置默认空内容
       }
-      if (props.editable) {
+      if (effectiveEditable) {
         editor.commands.focus('end'); // 切换到编辑模式时自动聚焦
       }
     }
-  }, [props.editable]);
+  }, [editor, effectiveEditable]);
 
   useEffect(() => {
+    if (streaming) {
+      return;
+    }
     if (isReady && currentValue !== value) {
       if (debug) {
         console.log('editor setContent', value);
       }
       setCurrentValue(value);
       editor?.setContent(value || '');
+      resetEditorHistoryKeepDoc(editor);
     }
-  }, [value, isReady]);
+  }, [value, isReady, streaming]);
 
   const isAutoHeight = height === 'auto';
   const cssHeight = typeof editorHeight === 'number' ? `${editorHeight}px` : editorHeight;
@@ -380,6 +450,7 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
         fileUploader={fileUploader}
         fileRenderers={fileRenderers}
         onFileClick={onFileClick}
+        codeBlockRenderers={codeBlockRenderers}
         onFullscreenChange={() => {
           setEditorHeight('100%');
         }}

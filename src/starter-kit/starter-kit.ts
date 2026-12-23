@@ -2,7 +2,7 @@ import { Extension, Extensions } from '@tiptap/core';
 import { Blockquote, BlockquoteOptions } from '@tiptap/extension-blockquote';
 import { Bold, BoldOptions } from '@tiptap/extension-bold';
 import { Code, CodeOptions } from '@tiptap/extension-code';
-import { CodeBlockLowlight, CodeBlockLowlightOptions } from '@tiptap/extension-code-block-lowlight';
+import { CodeBlockLowlightOptions } from '@tiptap/extension-code-block-lowlight';
 import { Document } from '@tiptap/extension-document';
 import { HardBreak, HardBreakOptions } from '@tiptap/extension-hard-break';
 import { Heading, HeadingOptions } from '@tiptap/extension-heading';
@@ -40,6 +40,9 @@ import {
   UndoRedoOptions
 } from '@tiptap/extensions';
 import { common, createLowlight } from 'lowlight';
+import { RichCodeBlock } from '../code-block';
+import { CalloutBlockquote } from '../extensions/callout-blockquote';
+import { MathExtension } from '../extensions/math-extension';
 import { Markdown, MarkdownOptions } from '../markdown';
 
 const lowlight = createLowlight(common);
@@ -61,6 +64,10 @@ export interface StarterKitOptions {
   link: Partial<LinkOptions> | false;
   heading: Partial<HeadingOptions> | false;
   blockquote: Partial<BlockquoteOptions> | false;
+  /** 启用 GFM Callout 提示块（[!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION]） */
+  callout?: boolean;
+  /** 启用 LaTeX 数学公式（$...$ / $$...$$，katex 按需动态加载） */
+  math?: boolean;
   hardBreak: Partial<HardBreakOptions> | false;
   horizontalRule: Partial<HorizontalRuleOptions> | false;
   listsIndentation: Record<string, any> | false;
@@ -152,7 +159,8 @@ export const StarterKit = Extension.create<StarterKitOptions>({
     }
 
     if (this.options.blockquote !== false) {
-      extensions.push(Blockquote.configure(this.options.blockquote));
+      const BlockquoteExt = this.options.callout ? CalloutBlockquote : Blockquote;
+      extensions.push(BlockquoteExt.configure(this.options.blockquote));
       tableCellContent.push('blockquote');
     }
 
@@ -192,12 +200,17 @@ export const StarterKit = Extension.create<StarterKitOptions>({
 
     if (this.options.codeBlock !== false) {
       extensions.push(
-        CodeBlockLowlight.configure({
+        RichCodeBlock.configure({
           lowlight,
           ...this.options.codeBlock
         })
       );
       tableCellContent.push('codeBlock');
+    }
+
+    if (this.options.math) {
+      extensions.push(MathExtension);
+      tableCellContent.push('blockMath');
     }
 
     if (this.options.image !== false) {

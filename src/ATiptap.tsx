@@ -21,6 +21,11 @@ const ATiptap: React.FC<IATiptapProps> = ({
   onOutlineModeChange,
   className,
   height,
+  codeBlockRenderers,
+  enableCallout,
+  enableMath,
+  streaming,
+  extraExtensions,
   ...props
 }) => {
   if (renderMode === 'notion') {
@@ -43,6 +48,11 @@ const ATiptap: React.FC<IATiptapProps> = ({
         outlineMode={outlineMode}
         onOutlineModeChange={onOutlineModeChange}
         height={height}
+        codeBlockRenderers={codeBlockRenderers}
+        enableCallout={enableCallout}
+        enableMath={enableMath}
+        streaming={streaming}
+        extraExtensions={extraExtensions}
       />
     );
   }
@@ -64,6 +74,11 @@ const ATiptap: React.FC<IATiptapProps> = ({
       renderMode={renderMode}
       onChange={onChange}
       height={height}
+      codeBlockRenderers={codeBlockRenderers}
+      enableCallout={enableCallout}
+      enableMath={enableMath}
+      streaming={streaming}
+      extraExtensions={extraExtensions}
     />
   );
 };

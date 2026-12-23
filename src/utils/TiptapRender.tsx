@@ -1,8 +1,14 @@
 import hljs from 'highlight.js';
 import 'highlight.js/styles/github.css';
 import React from 'react';
+import {
+  resolveCodeBlockRenderer,
+  type CodeBlockRenderers
+} from '../code-block/code-block-renderer-context';
 import type { IContent, ITiptapJson } from '../editor';
+import { CALLOUT_META, normalizeCalloutType } from '../extensions/callout-blockquote';
 import { lawClassName } from '../extensions/lawLevel';
+import { MathContent } from '../extensions/math-extension';
 import { PreviewableImage, toCssSize } from '../image-preview';
 import '../image-preview/image-preview.css';
 import '../index.css';
@@ -58,6 +64,10 @@ export type IRenderConfig = {
    * 图片点击。传入则覆盖内置大图预览。
    */
   onImageClick?: (src: string, event: React.MouseEvent) => void;
+  /**
+   * 代码块富视图渲染器映射（只读 JSON 渲染）
+   */
+  codeBlockRenderers?: CodeBlockRenderers;
   /**
    * 按节点 type 自定义只读渲染（优先于内置分支）。
    * helpers.renderContent 可递归渲染子内容。
@@ -343,6 +353,27 @@ class TiptapRender {
   }
 
   renderBlockquote(item: any) {
+    const calloutType = normalizeCalloutType(item?.attrs?.calloutType);
+    if (calloutType) {
+      const meta = CALLOUT_META[calloutType];
+      const { Icon } = meta;
+      return (
+        <div
+          key={item.key}
+          className="atiptap-callout"
+          data-callout={calloutType}
+          data-testid={`markdown-callout-${calloutType}`}
+        >
+          <div className="atiptap-callout__header">
+            <span className="atiptap-callout__title">
+              <Icon size={14} />
+              <span>{meta.label}</span>
+            </span>
+          </div>
+          <div className="atiptap-callout__body">{this.renderContent(item.content)}</div>
+        </div>
+      );
+    }
     return <blockquote key={item.key}>{this.renderContent(item.content)}</blockquote>;
   }
 
@@ -390,6 +421,27 @@ class TiptapRender {
   renderCodeBlock(item: any) {
     const language = item?.attrs?.language;
     const codeText = collectCodeText(item.content);
+    const rendererDef = resolveCodeBlockRenderer(this.config.codeBlockRenderers, language);
+    if (rendererDef) {
+      const Renderer = rendererDef.render;
+      return (
+        <div
+          key={item.key}
+          className="atiptap-rich-code-wrapper"
+          data-rich-code-lang={language}
+          data-rich-code-preview="true"
+        >
+          <Renderer
+            language={String(language || '')}
+            code={codeText}
+            editable={false}
+            streaming={false}
+            onChangeCode={() => undefined}
+            onSwitchToSource={() => undefined}
+          />
+        </div>
+      );
+    }
     const highlighted = highlightCode(codeText, language);
     const className = ['hljs', language ? `language-${language}` : ''].filter(Boolean).join(' ');
     return (
@@ -689,6 +741,30 @@ class TiptapRender {
     }
     if (item.type === 'codeBlock') {
       return this.renderCodeBlock(item);
+    }
+    if (item.type === 'inlineMath') {
+      return (
+        <span
+          key={item.key}
+          className="atiptap-math-inline"
+          data-type="inline-math"
+          data-latex={String((item.attrs as any)?.latex || '')}
+        >
+          <MathContent latex={String((item.attrs as any)?.latex || '')} displayMode={false} />
+        </span>
+      );
+    }
+    if (item.type === 'blockMath') {
+      return (
+        <div
+          key={item.key}
+          className="atiptap-math-block"
+          data-type="block-math"
+          data-latex={String((item.attrs as any)?.latex || '')}
+        >
+          <MathContent latex={String((item.attrs as any)?.latex || '')} displayMode />
+        </div>
+      );
     }
     if (item.type === 'heading') {
       return this.renderHeading(item);
