@@ -1,5 +1,10 @@
 import { Fragment } from '@tiptap/pm/model';
-import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
+import {
+  NodeViewContent,
+  NodeViewWrapper,
+  useEditorState,
+  type NodeViewProps
+} from '@tiptap/react';
 import { Code2, Copy, Eye, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -73,7 +78,7 @@ export const RichCodeBlockNodeView: React.FC<NodeViewProps> = ({
   const { isStreaming, language } = parseStreamingLanguage(node.attrs?.language);
   const rendererDef = resolveCodeBlockRenderer(renderers, node.attrs?.language);
   const code = node.textContent || '';
-  const editable = editor.isEditable;
+  const editable = useEditorState({ editor, selector: ctx => ctx.editor.isEditable });
 
   const [showInlineSource, setShowInlineSource] = useState(false);
   const [sourceModalOpen, setSourceModalOpen] = useState(false);

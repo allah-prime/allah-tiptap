@@ -251,6 +251,12 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
   const [isReady, setIsReady] = React.useState(false);
   // 当前富文本的值
   const [currentValue, setCurrentValue] = React.useState<any | undefined>();
+  // 同步 ref：流式结束同一次 commit 内也能读到最新值，避免误触发整篇 setContent
+  const currentValueRef = React.useRef<any>(undefined);
+  const updateCurrentValue = React.useCallback((next: any) => {
+    currentValueRef.current = next;
+    setCurrentValue(next);
+  }, []);
   // 编辑器的高度
   const [editorHeight, setEditorHeight] = React.useState(height);
   const streamingRef = useRef(streaming);
@@ -344,7 +350,7 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
         } else {
           strValue = editorNow.getHTML();
         }
-        setCurrentValue(strValue);
+        updateCurrentValue(strValue);
         onChange?.(strValue, editorNow);
       },
       editorProps: editorProps,
@@ -359,7 +365,7 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
         if (initial && !streamingRef.current) {
           nowEditor.setContent(initial || '');
           resetEditorHistoryKeepDoc(nowEditor);
-          setCurrentValue(initial);
+          updateCurrentValue(initial);
         }
         onReady?.(nowEditor);
         setIsReady(true);
@@ -387,7 +393,7 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
     codeBlockRenderers,
     isReady,
     transformBeforeParse: md => mdTitleToHtml(mdTailToHtml(mdWenhaoToHtml(md))),
-    onSyncValue: next => setCurrentValue(next)
+    onSyncValue: next => updateCurrentValue(next)
   });
 
   useEffect(() => {
@@ -416,11 +422,11 @@ const ATiptapEdit: React.FC<IATiptapProps> = ({
     if (streaming) {
       return;
     }
-    if (isReady && currentValue !== value) {
+    if (isReady && currentValueRef.current !== value) {
       if (debug) {
         console.log('editor setContent', value);
       }
-      setCurrentValue(value);
+      updateCurrentValue(value);
       editor?.setContent(value || '');
       resetEditorHistoryKeepDoc(editor);
     }

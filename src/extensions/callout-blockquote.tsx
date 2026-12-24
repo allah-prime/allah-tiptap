@@ -3,6 +3,7 @@ import {
   NodeViewContent,
   NodeViewWrapper,
   ReactNodeViewRenderer,
+  useEditorState,
   type NodeViewProps
 } from '@tiptap/react';
 import {
@@ -43,7 +44,7 @@ export function normalizeCalloutType(raw: unknown): CalloutType | null {
 
 const CalloutNodeView: React.FC<NodeViewProps> = ({ node, editor, updateAttributes }) => {
   const calloutType = normalizeCalloutType(node.attrs?.calloutType);
-  const editable = editor.isEditable;
+  const editable = useEditorState({ editor, selector: ctx => ctx.editor.isEditable });
   const [menuOpen, setMenuOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement | null>(null);
 
@@ -218,7 +219,8 @@ export const CalloutBlockquote = Blockquote.extend({
           const kind = normalizeCalloutType(node.attrs?.calloutType);
           if (kind) {
             state.wrapBlock('> ', null, node, () => {
-              state.write(`[!${kind.toUpperCase()}]\n`);
+              state.write(`[!${kind.toUpperCase()}]`);
+              state.ensureNewLine();
               state.renderContent(node);
             });
             return;

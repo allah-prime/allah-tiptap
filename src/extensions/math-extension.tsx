@@ -1,5 +1,10 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core';
-import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
+import {
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  useEditorState,
+  type NodeViewProps
+} from '@tiptap/react';
 import React, { useEffect, useState } from 'react';
 import './math.css';
 
@@ -246,7 +251,7 @@ export const MathContent: React.FC<{ latex: string; displayMode: boolean }> = ({
 
 const InlineMathNodeView: React.FC<NodeViewProps> = ({ node, editor, updateAttributes }) => {
   const latex = String(node.attrs?.latex || '');
-  const editable = editor.isEditable;
+  const editable = useEditorState({ editor, selector: ctx => ctx.editor.isEditable });
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(latex);
 
@@ -299,7 +304,7 @@ const InlineMathNodeView: React.FC<NodeViewProps> = ({ node, editor, updateAttri
 
 const BlockMathNodeView: React.FC<NodeViewProps> = ({ node, editor, updateAttributes }) => {
   const latex = String(node.attrs?.latex || '');
-  const editable = editor.isEditable;
+  const editable = useEditorState({ editor, selector: ctx => ctx.editor.isEditable });
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(latex);
 

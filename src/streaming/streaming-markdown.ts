@@ -67,6 +67,14 @@ export function maskUnclosedStreamingFence(
       Boolean(openLang) &&
       (registeredLangs.has(openLang) || registeredLangs.has(openLang.toLowerCase()));
     const closing = fenceChar.repeat(fenceLen);
+    // 最末行尚无换行的残缺围栏（如 vis-ch）：暂扣，避免闪出空代码块
+    if (
+      !isRegistered &&
+      openIndex === lines.length - 1 &&
+      PARTIAL_OPEN_FENCE_RE.test(lines[openIndex].replace(/\r$/, ''))
+    ) {
+      return lines.slice(0, -1).join('\n');
+    }
     if (isRegistered) {
       const maskedLines = lines.slice();
       const indent = /^ */.exec(maskedLines[openIndex])?.[0] || '';
